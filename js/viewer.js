@@ -11,7 +11,7 @@ let link = null;
 let call = null; // { session, pc, dc, mic, at, heard, frames, framesAt, early }
 let phase = 'calling'; // calling, live, lost, stopped
 let since = Date.now(); // when this phase began
-let fails = 0; // times the iPad answered but the two networks would not join
+let fails = 0; // times the iPad answered but no home route was found
 let everLive = false;
 let soundOn = false;
 let talkTrack = null;
@@ -102,8 +102,7 @@ async function onNote(note) {
   if (note.type === 'offer' && !c.pc) {
     c.from = note.from;
     c.offered = Date.now();
-    let pc;
-    try { pc = new RTCPeerConnection({ iceServers: note.data.ice }); } catch (e) { pc = new RTCPeerConnection({}); }
+    const pc = new RTCPeerConnection({ iceServers: [] }); // same Wi-Fi only, so no outside helpers
     c.pc = pc;
     const media = new MediaStream();
     pc.ontrack = e => {
@@ -174,7 +173,7 @@ function tick() {
   if (phase === 'stopped') return;
   if (!call) { if (now - since > 2500) dial(); }
   else if (!call.pc) { if (now - call.asked > 2500) ask(); }
-  else if (!call.live) { if (now - call.offered > 15000) { fails++; dial(); } }
+  else if (!call.live) { if (now - call.offered > 10000) { fails++; dial(); } }
   else {
     if (now - call.heard > 5000) broken();
     if (now - call.heard > 9000) dial();
@@ -262,9 +261,10 @@ function words() {
       cam.hidden || !cam.video ? 'The monitor page is no longer in front on the iPad. Open it there again.' : 'Sound is still coming through. Trying to bring the picture back.', '');
     if (now - call.framesAt > 20000 && cam.video && !cam.hidden) dial();
   } else if (live) veil('');
-  else if (fails >= 2) {
-    veil('The two networks will not connect',
-      'The iPad answered, but this phone cannot reach it directly. Try home Wi-Fi, or add a relay on the iPad under More options.', 'Try again');
+  else if (fails >= 1) {
+    veil('This phone is not on the home Wi-Fi',
+      'The iPad only connects on its own Wi-Fi. Join it and the picture comes back by itself. If you are on it already, turn off any VPN and avoid the guest network.',
+      !everLive || hushed ? 'Try again' : waited < 10000 ? '' : 'Silence the alarm');
   } else if (cam.closed) {
     veil('The monitor was closed on the iPad', 'It reconnects by itself as soon as the page is open there again.', hushed ? '' : 'Silence the alarm');
   } else if (everLive) {

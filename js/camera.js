@@ -1,8 +1,9 @@
 // The iPad side: holds the camera and microphone open, waits on standby, and answers phones
-// that know the pairing code. Nothing is sent anywhere until a phone connects.
+// that know the pairing code and are on the same Wi-Fi. Nothing is sent anywhere until then.
 
 import { openLink, newCode, readCode, showCode } from './link.js';
 import { drawQr } from './qr.js';
+import { homeCandidate, homeOnly, homeRoute } from './home.js';
 import { stayAwake, letSleep, awakeState } from './awake.js';
 import { $, store, show, clock } from './util.js';
 
@@ -10,8 +11,6 @@ const MAX_PHONES = 4;
 const DIM_AFTER = 25000;
 const STEP = 5000; // one sound history mark covers 5 seconds
 const KEEP = 360; // 30 minutes of marks
-
-const STUN = { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] };
 
 let code = '';
 let link = null;
@@ -21,7 +20,7 @@ let stream = null; // what we send: one video track and one audio track
 let recovering = false;
 let light = false;
 let hidden = false;
-let peers = {}; // phone id -> { pc, dc, session, offer, at, heard }
+let peers = {}; // phone id -> { pc, dc, session, offer, at, heard, home }
 
 let audio = null; // AudioContext
 let meter = null;
@@ -44,9 +43,6 @@ export function openCamera() {
   show('camera');
   drawPairing();
   paint();
-  $('relay-url').value = relay().urls || '';
-  $('relay-user').value = relay().username || '';
-  $('relay-pass').value = relay().credential || '';
   // Safari sometimes reloads a page by itself. If we were on duty, go straight back to it.
   if (store.get('onDuty') === 'yes') start();
 }
@@ -59,7 +55,7 @@ function drawPairing() {
 }
 
 function phonesOn() {
-  return Object.keys(peers).filter(id => peers[id].pc.connectionState === 'connected').length;
+  return Object.keys(peers).filter(id => peers[id].home && peers[id].pc.connectionState === 'connected').length;
 }
 
 function paint() {
@@ -216,7 +212,7 @@ async function recover() {
 async function handOver() {
   const v = stream.getVideoTracks()[0] || null;
   const a = stream.getAudioTracks()[0] || null;
-  await Promise.all(Object.keys(peers).map(id => Promise.all([
+  await Promise.all(Object.keys(peers).filter(id => peers[id].home).map(id => Promise.all([
     peers[id].video.replaceTrack(v), peers[id].audio.replaceTrack(a)
   ]).catch(() => drop(id))));
 }
@@ -325,16 +321,6 @@ function talking() {
 
 // ---- phones ----
 
-function relay() {
-  try { return JSON.parse(store.get('relay')) || {}; } catch (e) { return {}; }
-}
-
-function servers() {
-  const r = relay();
-  if (!r.urls) return [STUN];
-  return [STUN, { urls: r.urls.split(/[\s,]+/).filter(Boolean), username: r.username, credential: r.credential }];
-}
-
 async function onNote(note) {
   if (!running || !stream) return;
   const id = note.from;
@@ -357,10 +343,10 @@ async function onNote(note) {
     await call(id, note.data.session);
   } else if (p && note.data && note.data.session === p.session) {
     if (note.type === 'answer' && p.pc.signalingState === 'have-local-offer') {
-      try { await p.pc.setRemoteDescription({ type: 'answer', sdp: quickStart(note.data.sdp) }); }
-      catch (e) { await p.pc.setRemoteDescription({ type: 'answer', sdp: note.data.sdp }); }
+      try { await p.pc.setRemoteDescription({ type: 'answer', sdp: homeOnly(quickStart(note.data.sdp)) }); }
+      catch (e) { await p.pc.setRemoteDescription({ type: 'answer', sdp: homeOnly(note.data.sdp) }); }
       p.early.splice(0).forEach(c => p.pc.addIceCandidate(c).catch(() => {}));
-    } else if (note.type === 'path') {
+    } else if (note.type === 'path' && homeCandidate(note.data.path.candidate)) { // others are ignored
       if (p.pc.remoteDescription) p.pc.addIceCandidate(note.data.path).catch(() => {});
       else p.early.push(note.data.path);
     }
@@ -368,28 +354,16 @@ async function onNote(note) {
 }
 
 async function call(id, session) {
-  const ice = servers();
-  let pc;
-  try {
-    pc = new RTCPeerConnection({ iceServers: ice });
-  } catch (e) { // a mistyped relay address must never take the monitor down
-    problem('The relay address does not look right, so it is being skipped.');
-    pc = new RTCPeerConnection({ iceServers: [STUN] });
-  }
-  const p = { pc, session, early: [], at: Date.now(), heard: Date.now(), talk: false };
+  const pc = new RTCPeerConnection({ iceServers: [] }); // no outside helpers: home network only
+  const p = { pc, session, early: [], at: Date.now(), heard: Date.now(), talk: false, home: false };
   peers[id] = p;
-  const v = stream.getVideoTracks()[0];
-  const a = stream.getAudioTracks()[0];
-  p.video = pc.addTransceiver(v || 'video', { direction: 'sendonly', streams: [stream] }).sender;
-  p.audio = pc.addTransceiver(a || 'audio', { direction: 'sendrecv', streams: [stream] }).sender;
+  // Empty on purpose. Picture and sound go in only after the route is checked, in welcome().
+  p.video = pc.addTransceiver('video', { direction: 'sendonly', streams: [stream] }).sender;
+  p.audio = pc.addTransceiver('audio', { direction: 'sendrecv', streams: [stream] }).sender;
 
   p.dc = pc.createDataChannel('monitor');
-  p.dc.onopen = () => {
-    say(p, { t: 'history', step: STEP, marks });
-    tellState();
-    ease(p);
-  };
-  p.dc.onmessage = e => { p.heard = Date.now(); order(p, JSON.parse(e.data)); };
+  p.dc.onopen = () => welcome(id, p);
+  p.dc.onmessage = e => { p.heard = Date.now(); if (p.home) order(p, JSON.parse(e.data)); };
 
   pc.ontrack = e => { // the parent's voice
     if (e.track.kind !== 'audio') return;
@@ -401,7 +375,7 @@ async function call(id, session) {
     p.voice.play().catch(() => {});
   };
   pc.onicecandidate = e => {
-    if (e.candidate && link) link.send('path', id, { session, path: e.candidate.toJSON() });
+    if (e.candidate && link && homeCandidate(e.candidate.candidate)) link.send('path', id, { session, path: e.candidate.toJSON() });
   };
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === 'failed' || pc.connectionState === 'closed') { if (peers[id] === p) drop(id); }
@@ -409,8 +383,21 @@ async function call(id, session) {
   };
 
   await pc.setLocalDescription(await pc.createOffer());
-  p.offer = { session, sdp: pc.localDescription.sdp, ice };
+  p.offer = { session, sdp: homeOnly(pc.localDescription.sdp) };
   if (link && peers[id] === p) link.send('offer', id, p.offer);
+}
+
+// The phone is connected. Check that the route stays inside the house, then let it see and hear.
+async function welcome(id, p) {
+  const ok = await homeRoute(p.pc).catch(() => false);
+  if (peers[id] !== p || !stream) return;
+  if (!ok) { drop(id); return; }
+  p.home = true;
+  await handOver();
+  say(p, { t: 'history', step: STEP, marks });
+  tellState();
+  ease(p);
+  paint();
 }
 
 // Video calls start blurry and sharpen over half a minute. Ask for a better first guess.
@@ -449,7 +436,7 @@ function say(p, msg) {
 }
 
 function everyone(msg) {
-  Object.keys(peers).forEach(id => say(peers[id], msg));
+  Object.keys(peers).forEach(id => { if (peers[id].home) say(peers[id], msg); });
 }
 
 function tellLevel() {
@@ -480,7 +467,11 @@ function setLight(on) {
 
 // Every few seconds: clear out phones that went quiet and make sure the camera is still there.
 function check() {
-  Object.keys(peers).forEach(id => { if (Date.now() - peers[id].heard > 25000) drop(id); });
+  Object.keys(peers).forEach(id => {
+    const p = peers[id];
+    if (Date.now() - p.heard > 25000) drop(id);
+    else if (p.home) homeRoute(p.pc).then(ok => { if (!ok && peers[id] === p) drop(id); }, () => {}); // routes can change mid-call
+  });
   if (audio && audio.state !== 'running') audio.resume().catch(() => {});
   const v = stream && stream.getVideoTracks()[0];
   if (!v || v.readyState === 'ended') recover();
@@ -525,13 +516,6 @@ $('new-code').addEventListener('click', async e => {
   if (link) { link.close(); link = null; link = await openLink(code, 'camera', onNote, paint); }
   b.dataset.sure = '';
   b.textContent = 'Make a new code';
-});
-
-$('relay-form').addEventListener('submit', e => {
-  e.preventDefault();
-  const urls = $('relay-url').value.trim();
-  store.set('relay', urls ? JSON.stringify({ urls, username: $('relay-user').value.trim(), credential: $('relay-pass').value.trim() }) : '');
-  $('relay-saved').textContent = urls ? 'Saved. Phones use it the next time they connect.' : 'Relay removed.';
 });
 
 document.addEventListener('visibilitychange', () => {

@@ -47,7 +47,7 @@
     <h1>Baby monitor</h1>
     <div class="pick">
       <button id="be-camera" class="big"><b>Put this one in the baby’s room</b><span>The iPad. It stays awake and keeps its camera ready.</span></button>
-      <button id="be-viewer" class="big quiet"><b>Watch from this one</b><span>Your phone. Open it from anywhere to see and hear the room.</span></button>
+      <button id="be-viewer" class="big quiet"><b>Watch from this one</b><span>Your phone, on the same Wi-Fi. See and hear the room.</span></button>
     </div>
   </div>
 </main>
@@ -84,6 +84,7 @@
           <button id="copy-link" class="plain">Copy link</button>
         </div>
       </div>
+      <p>Only devices on this Wi-Fi can connect.</p>
       <p id="awake"></p>
       <div class="row">
         <button id="cam-dim">Dim now</button>
@@ -102,17 +103,6 @@
     <details>
       <summary>More options</summary>
       <button id="new-code" class="plain">Make a new code</button>
-      <form id="relay-form" novalidate>
-        <p>Only needed if a phone on mobile data cannot connect. Paste the details from a TURN relay service. Video stays encrypted through it.</p>
-        <label for="relay-url">Relay address</label>
-        <input id="relay-url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="turn:relay.example.com:3478">
-        <label for="relay-user">Relay username</label>
-        <input id="relay-user" autocomplete="off" autocapitalize="off" spellcheck="false">
-        <label for="relay-pass">Relay password</label>
-        <input id="relay-pass" type="password" autocomplete="off">
-        <button class="plain">Save relay</button>
-        <p id="relay-saved" role="status"></p>
-      </form>
       <button class="plain off-only" data-home>This is not the baby’s iPad</button>
     </details>
   </aside>
