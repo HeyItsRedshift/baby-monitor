@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Baby monitor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#17100e">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Baby monitor">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="i-sound"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5Z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></g>
+    <g id="i-mic"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g>
+    <g id="i-light"><path d="M8.5 14.5a6 6 0 1 1 7 0c-.8.6-1 1.300-1 2h-5c0-.7-.2-1.400-1-2ZM10 20h4"/></g>
+    <g id="i-flip"><path d="M4 8.500h3l1.500-2.500h7L17 8.500h3v10H4Z"/><path d="M9.500 12.500a2.800 2.800 0 0 1 5-.6M14.500 14.500a2.800 2.800 0 0 1-5 .6"/></g>
+    <g id="i-more"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></g>
+  </defs>
+</svg>
+
+<!-- Which device is this? -->
+<main id="home" hidden>
+  <svg id="scene" viewBox="0 0 800 420" preserveAspectRatio="xMidYMax meet" role="img" aria-label="A tablet on a shelf watching over a crib at night">
+    <path d="M-3000 330h6800v90h-6800Z" fill="#7d2f20"/>
+    <circle cx="640" cy="96" r="50" fill="#ffe3cf"/><circle cx="618" cy="84" r="44" fill="#c4553a"/>
+    <path d="M196 150 470 236v94H270Z" fill="#e2765a" opacity=".55"/>
+    <g fill="#17100e"><rect x="96" y="214" width="150" height="12" rx="3"/><path d="M116 226h12v104h-12zM214 226h12v104h-12z"/><path d="M150 214l12-22h16l12 22Z"/><rect x="104" y="110" width="132" height="88" rx="9" transform="rotate(4 170 154)"/></g>
+    <rect x="112" y="118" width="116" height="72" rx="3" fill="#3a231b" transform="rotate(4 170 154)"/>
+    <circle cx="170" cy="154" r="13" fill="#ffe3cf"/><circle cx="170" cy="154" r="5" fill="#17100e"/>
+    <path d="M462 286c30-16 74-20 108-6 26-10 74-4 92 14v18H462Z" fill="#ffe3cf"/>
+    <circle cx="494" cy="272" r="22" fill="#f0b796"/><path d="M484 274q5 5 10 0M497 274q5 5 10 0" stroke="#7d2f20" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <g fill="#ffe3cf"><rect x="440" y="228" width="246" height="12" rx="6"/><rect x="440" y="312" width="246" height="12" rx="6"/><path d="M440 222h12v138h-12zM674 222h12v138h-12z"/></g>
+    <g fill="#ffe3cf" opacity=".9"><path d="M486 236h7v80h-7zM524 236h7v80h-7zM562 236h7v80h-7zM600 236h7v80h-7zM638 236h7v80h-7z"/></g>
+  </svg>
+  <div id="choose">
+    <h1>Baby monitor</h1>
+    <div class="pick">
+      <button id="be-camera" class="big"><b>Put this one in the baby’s room</b><span>The iPad. It stays awake and keeps its camera ready.</span></button>
+      <button id="be-viewer" class="big quiet"><b>Watch from this one</b><span>Your phone. Open it from anywhere to see and hear the room.</span></button>
+    </div>
+  </div>
+</main>
+
+<!-- Phone, first time, without the QR code -->
+<main id="pair" hidden>
+  <form id="pair-form" novalidate>
+    <h1>Connect to the iPad</h1>
+    <p>Point your phone’s camera at the square code on the iPad. Or type the 12 characters under it.</p>
+    <label for="pair-code">Pairing code</label>
+    <input id="pair-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKMN" maxlength="16">
+    <p id="pair-problem" class="problem" role="alert"></p>
+    <button class="go">Connect</button>
+    <button type="button" class="plain" data-home>Back</button>
+  </form>
+</main>
+
+<!-- iPad -->
+<main id="camera" hidden>
+  <video id="preview" playsinline muted autoplay></video>
+  <aside>
+    <h1 id="cam-head">Ready when you are</h1>
+    <p id="cam-sub"></p>
+    <p id="cam-problem" class="problem" role="alert" hidden></p>
+    <button id="start" class="go off-only">Start the monitor</button>
+
+    <div class="on-only">
+      <div class="bar" role="img" aria-label="Microphone level"><i id="meter"></i></div>
+      <div id="pairing">
+        <canvas id="qr" role="img" aria-label="Pairing code to scan with your phone"></canvas>
+        <div>
+          <p>Scan this once with your phone’s camera, then bookmark the page that opens.</p>
+          <p id="code"></p>
+          <button id="copy-link" class="plain">Copy link</button>
+        </div>
+      </div>
+      <p id="awake"></p>
+      <div class="row">
+        <button id="cam-dim">Dim now</button>
+        <button id="cam-flip">Flip camera</button>
+        <button id="cam-stop">Stop</button>
+      </div>
+    </div>
+
+    <h2>Before you leave the room</h2>
+    <ul>
+      <li>Plug the iPad in.</li>
+      <li>Set Auto-Lock to Never in Settings, Display &amp; Brightness.</li>
+      <li>Leave this page open and in front. The screen goes dark by itself.</li>
+    </ul>
+
+    <details>
+      <summary>More options</summary>
+      <button id="new-code" class="plain">Make a new code</button>
+      <form id="relay-form" novalidate>
+        <p>Only needed if a phone on mobile data cannot connect. Paste the details from a TURN relay service. Video stays encrypted through it.</p>
+        <label for="relay-url">Relay address</label>
+        <input id="relay-url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="turn:relay.example.com:3478">
+        <label for="relay-user">Relay username</label>
+        <input id="relay-user" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label for="relay-pass">Relay password</label>
+        <input id="relay-pass" type="password" autocomplete="off">
+        <button class="plain">Save relay</button>
+        <p id="relay-saved" role="status"></p>
+      </form>
+      <button class="plain off-only" data-home>This is not the baby’s iPad</button>
+    </details>
+  </aside>
+  <div id="glow" role="button" aria-label="Night light is on. Tap to turn it off."></div>
+  <div id="dim" role="button" aria-label="Screen dimmed. Tap to wake it."><div id="dim-box"><div id="dim-clock"></div><div id="dim-state"></div></div></div>
+</main>
+
+<!-- Phone -->
+<main id="viewer" hidden>
+  <div id="stage">
+    <video id="live" playsinline muted autoplay></video>
+    <span id="live-dot">Off</span>
+    <button id="tap-sound" hidden>Tap for sound</button>
+    <div id="veil"><h1 id="veil-head">Connecting</h1><p id="veil-sub"></p><button id="retry" class="go" hidden></button></div>
+    <p id="note" role="status" hidden></p>
+  </div>
+  <div id="deck">
+    <h2 id="now" role="status">Not connected</h2>
+    <canvas id="ribbon" role="img" aria-label="Sound in the room over the last 30 minutes"></canvas>
+    <div id="scale"><span>30 min ago</span><span>Now</span></div>
+    <nav>
+      <button id="sound" aria-pressed="false"><svg viewBox="0 0 24 24"><use href="#i-sound"/></svg><span>Sound off</span></button>
+      <button id="talk" aria-pressed="false"><svg viewBox="0 0 24 24"><use href="#i-mic"/></svg><span>Talk</span></button>
+      <button id="light" aria-pressed="false"><svg viewBox="0 0 24 24"><use href="#i-light"/></svg><span>Night light</span></button>
+      <button id="flip"><svg viewBox="0 0 24 24"><use href="#i-flip"/></svg><span>Flip</span></button>
+      <button id="more"><svg viewBox="0 0 24 24"><use href="#i-more"/></svg><span>Options</span></button>
+    </nav>
+  </div>
+  <div id="sheet" role="dialog" aria-label="Options" hidden>
+    <h2>Options</h2>
+    <label class="line"><span>Alarm for noise and lost connection</span><input type="checkbox" id="alerts"></label>
+    <label class="stack" for="limit"><span>How loud before it counts as noise</span><input type="range" id="limit" min="10" max="90" step="1"><span class="ends"><i>A whimper</i><i>Loud crying</i></span></label>
+    <label class="line"><span>Brighten a dark picture</span><input type="checkbox" id="bright"></label>
+    <div id="pip-row"><button id="pip" class="plain">Watch in a small window</button></div>
+    <p>Keep this page open and the phone unlocked. Alarms cannot sound while the phone is locked.</p>
+    <button id="forget" class="plain">Forget this iPad</button>
+    <button id="sheet-close" class="go">Done</button>
+  </div>
+</main>
+
+<noscript>This page needs JavaScript to reach the camera.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
